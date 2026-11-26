@@ -763,24 +763,27 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
       return `<p class="sub">Poné un monto y te muestro cómo repartirlo${proximos ? `, empezando por ${esc(proximos)}` : ''}.</p>`;
     }
     const plan = E.repartir(s, monto, fecha, { modoDeudas: r.modo });
-    const grupo = (g, titulo) => {
-      const ls = plan.lineas.filter(l => l.grupo === g);
+    const grupo = (g, titulo, filtro = () => true) => {
+      const ls = plan.lineas.filter(l => l.grupo === g && filtro(l));
       if (!ls.length) return '';
       const detalle = l => [
         l.textoVence ? `${l.vencido ? 'Venció' : 'Vence'} ${l.textoVence}` : '',
-        l.sinMonto ? '' : l.falta >= 1 ? `Faltarían ${f(l.falta)}` : (g === 'ahorro' ? '' : 'Cubierto'),
+        l.sinMonto ? '' : l.falta < 1 ? (g === 'ahorro' ? '' : 'Cubierto') : (g === 'tarjetas' && !l.ahora) ? `Total ${f(l.debe)}` : `Faltarían ${f(l.falta)}`,
         l.minimo ? 'total calculado' : '',
         l.usd != null && l.asigna >= 1 ? `≈ ${E.fmtUSD(l.usd)}` : ''
       ].filter(Boolean).join(' · ');
       return `<section class="bloque"><div class="entre"><h2>${titulo}</h2><span class="num">${f(ls.reduce((a, l) => a + l.asigna, 0))}</span></div><div class="lista">${ls.map(l => `<div class="fila"><span class="izq"><span class="nom">${esc(l.nombre)}</span><span class="chico">${esc(detalle(l))}</span></span><span class="der">${l.sinMonto ? pill('ojo', 'Falta monto', '!') : `<span class="num">${f(l.asigna)}</span>`}</span></div>`).join('')}</div></section>`;
     };
     const avisos = [];
-    if (plan.faltaTarjetas >= 1) avisos.push(`<div class="aviso mal">No alcanza para las tarjetas: faltan ${f(plan.faltaTarjetas)}. Nada va a deudas hasta cubrirlas.</div>`);
+    if (plan.faltaTarjetas >= 1) avisos.push(`<div class="aviso mal">No alcanza para las tarjetas que vencen ahora: faltan ${f(plan.faltaTarjetas)}. Nada va a deudas hasta cubrirlas.</div>`);
     if (plan.tarjetasSinMonto.length) avisos.push(`<div class="aviso"><strong>Faltan montos de tarjetas</strong><span>${esc(plan.tarjetasSinMonto.join(', '))} no tienen monto, así que no les reservo nada. Cargalos primero en Tarjetas: van antes que las deudas.</span></div>`);
     else if (plan.hayMinimos) avisos.push('<div class="aviso">Algunas tarjetas tienen el total calculado con lo que cargaste. Si el resumen real es más, sale de lo de abajo.</div>');
+    if (plan.faltaDespues >= 1) { const prox = plan.lineas.find(l => l.grupo === 'tarjetas' && !l.ahora && l.falta >= 1); avisos.push(`<p class="ayuda">Para las tarjetas de más adelante faltan ${f(plan.faltaDespues)}. La primera vence el ${esc(prox.textoVence)}: hay tiempo.</p>`); }
+    plan.vencidas.forEach(v => avisos.push(`<div class="aviso"><strong>${esc(v.nombre)} venció el ${E.fechaCorta(v.vence)}</strong><span>Figura sin pagar (${f(v.restante)}) y no la cuento en este reparto. Si ya la pagaste, marcala en Tarjetas con "Ya pagué".</span></div>`));
     if (plan.sinMonto.length) avisos.push(`<p class="ayuda">${esc(plan.sinMonto.join(' y '))} no entra en el reparto hasta que cargues el monto.</p>`);
     return `${avisos.join('')}
-      ${grupo('tarjetas', 'Primero: tarjetas')}
+      ${grupo('tarjetas', 'Primero: tarjetas que vencen ahora', l => l.ahora)}
+      ${grupo('tarjetas', 'Después: tarjetas de más adelante', l => !l.ahora)}
       ${grupo('vivir', 'Después: para vivir')}
       ${grupo('deudas', 'Después: deudas')}
       ${grupo('ahorro', 'Lo que sobra: ahorro')}

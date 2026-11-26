@@ -1165,11 +1165,15 @@
     /* 1. Tarjetas siempre primero, por fecha */
     const conMonto = E.proximosPagos(s, fecha).filter(r => r.vence <= limite);
     const sinMontoT = E.proximosVencimientos(s, fecha).filter(r => E.faltaMonto(r) && r.vence <= limite);
-    const tarjetas = [...conMonto, ...sinMontoT].sort(E.porVence);
+    /* Las vencidas no entran en el reparto: se avisan aparte. */
+    const vencidas = conMonto.filter(r => r.vencido).map(r => ({ cardId: r.cardId, ym: r.ym, nombre: r.nombre, vence: r.vence, restante: r.restante }));
+    const tarjetas = [...conMonto.filter(r => !r.vencido), ...sinMontoT].sort(E.porVence);
+    /* "Ahora": las que vencen en el próximo vencimiento (con su rango, ej. 1 al 3). Las demás son de más adelante. */
+    const corte = tarjetas.length ? (tarjetas[0].venceHasta || tarjetas[0].vence) : null;
     for (const r of tarjetas) {
       const asigna = Math.min(resto, r.restante);
       resto -= asigna;
-      lineas.push({ id: E.uid(), grupo: 'tarjetas', ref: { cardId: r.cardId, ym: r.ym }, nombre: r.nombre, vence: r.vence, vencido: r.vencido, textoVence: E.textoVence(r), debe: r.restante, asigna, falta: r.restante - asigna, minimo: r.sinResumenReal && r.restante >= 1, sinMonto: E.faltaMonto(r), hecho: !!E.faltaMonto(r) });
+      lineas.push({ id: E.uid(), grupo: 'tarjetas', ahora: r.vence <= corte, ref: { cardId: r.cardId, ym: r.ym }, nombre: r.nombre, vence: r.vence, vencido: r.vencido, textoVence: E.textoVence(r), debe: r.restante, asigna, falta: r.restante - asigna, minimo: r.sinResumenReal && r.restante >= 1, sinMonto: E.faltaMonto(r), hecho: !!E.faltaMonto(r) });
     }
 
     /* 2. Plata para vivir: completa el tope del mes con lo que ya no tengas en mano */
@@ -1206,10 +1210,11 @@
     /* 4. Ahorro, solo con lo que sobre */
     if (resto >= 1) lineas.push({ id: E.uid(), grupo: 'ahorro', nombre: 'Ahorro', debe: resto, asigna: resto, falta: 0, hecho: false });
 
-    const faltaTarjetas = suma(lineas.filter(l => l.grupo === 'tarjetas'), l => l.falta);
+    const faltaTarjetas = suma(lineas.filter(l => l.grupo === 'tarjetas' && l.ahora), l => l.falta);
+    const faltaDespues = suma(lineas.filter(l => l.grupo === 'tarjetas' && !l.ahora), l => l.falta);
     const hayMinimos = lineas.some(l => l.grupo === 'tarjetas' && l.minimo);
     const tarjetasSinMonto = lineas.filter(l => l.grupo === 'tarjetas' && l.sinMonto).map(l => `${l.nombre} (${l.textoVence})`);
-    return { monto, fecha, modoDeudas, lineas, faltaTarjetas, hayMinimos, sinMonto, tarjetasSinMonto, sobra: resto };
+    return { monto, fecha, modoDeudas, lineas, faltaTarjetas, faltaDespues, vencidas, hayMinimos, sinMonto, tarjetasSinMonto, sobra: resto };
   };
 
   const marcarLinea = (s, lineaId) => {
