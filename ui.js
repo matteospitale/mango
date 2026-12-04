@@ -1310,6 +1310,10 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
   /* ---------- Acciones ---------- */
   const A = {
     cerrar: cerrarHoja,
+    actualizarApp: async () => {
+      try { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch (e) { /* igual recargo */ }
+      location.reload();
+    },
     aplicarDatos: () => { const d = App.datosLink; App.datosLink = null; limpiarHash(); cerrarHoja(); if (d) mutar(s => aplicarDatos(s, d), 'Listo, cargado.'); },
     descartarDatos: () => { App.datosLink = null; limpiarHash(); cerrarHoja(); },
     filtroCuotas: d => { App.filtroCuotas = d.id || null; render(); },
@@ -1856,16 +1860,18 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
     return clave === 'mp' ? n.includes('mercado pago') : n.split(/\s+/).includes(clave);
   });
   /* Acepta el link entero o solo el código. "z" adelante = comprimido. */
-  const codigoDe = texto => { const m = String(texto || '').trim().match(/(?:#datos=)?(z?[A-Za-z0-9_-]{20,})\s*$/); return m ? m[1] : null; };
+  /* Saca espacios y saltos de línea que se cuelan al copiar. */
+  const codigoDe = texto => { const m = String(texto || '').replace(/\s+/g, '').match(/(?:#datos=)?(z?[A-Za-z0-9_-]{20,})$/); return m ? m[1] : null; };
   const leerCodigo = async codigo => {
     try {
       const comprimido = codigo[0] === 'z', b = (comprimido ? codigo.slice(1) : codigo).replace(/-/g, '+').replace(/_/g, '/');
       let bytes = Uint8Array.from(atob(b + '==='.slice((b.length + 3) % 4)), ch => ch.charCodeAt(0));
       if (comprimido) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
       const d = JSON.parse(new TextDecoder().decode(bytes));
-      if (!d || d.mango !== 'datos' || !Array.isArray(d.ops) || !d.ops.every(o => OPS_DATOS.includes(o.op))) return null;
+      if (!d || d.mango !== 'datos' || !Array.isArray(d.ops)) return { error: 'roto' };
+      if (!d.ops.every(o => OPS_DATOS.includes(o.op))) return { error: 'vieja' };
       return d;
-    } catch (e) { return null; }
+    } catch (e) { return { error: typeof DecompressionStream === 'undefined' ? 'navegador' : 'roto' }; }
   };
   /* El link se lee apenas abre la página y se guarda hasta que entres a tu cuenta. */
   const codigoInicial = location.hash.startsWith('#datos=') ? codigoDe(location.hash) : null;
@@ -1978,7 +1984,13 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
     const d = await leerCodigo(c);
     App.revisandoDatos = false;
     try { sessionStorage.removeItem('mango-datos'); } catch (e) { /* nada */ }
-    if (!d) { toast('No pude leer esos datos. Pedile a Claude que te los pase de nuevo.'); return; }
+    if (!d || d.error) {
+      const motivo = !d || d.error === 'roto' ? 'El código llegó cortado o con algo de más. Copialo entero de nuevo.'
+        : d.error === 'vieja' ? 'Tu Mango está en una versión vieja y no conoce estos datos. Tocá Actualizar y volvé a pegar el código.'
+        : 'Este navegador no puede abrir el código. Probá desde Chrome actualizado.';
+      abrirHoja('No pude leer los datos', `<p>${esc(motivo)}</p>${d && d.error === 'vieja' ? '<button class="btn prim lleno" data-a="actualizarApp">Actualizar</button>' : ''}`);
+      return;
+    }
     App.datosLink = d;
     abrirHoja(d.titulo ? String(d.titulo).slice(0, 60) : 'Datos para cargar', `<div class="lista">${resumenDatos(d)}</div>
       <button class="btn prim lleno" data-a="aplicarDatos">Cargar</button>
