@@ -1854,7 +1854,8 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
 
   /* ---------- Datos que te paso por link privado ----------
      Van después del # del link: no viajan a ningún servidor ni quedan en el código. Se aplican solo si los confirmás. */
-  const OPS_DATOS = ['cobros', 'comision', 'config', 'resumenPagado', 'tarjeta', 'compras', 'quitarCompra', 'comisionEstimada'];
+  const OPS_DATOS = ['cobros', 'comision', 'config', 'resumenPagado', 'tarjeta', 'compras', 'quitarCompra', 'comisionEstimada', 'fijo'];
+  const buscarFijo = (s, buscar) => (s.fijos || []).find(x => E.normalizar(x.nombre).includes(E.normalizar(buscar)));
   const tarjetaPorClave = (s, clave) => s.tarjetas.find(t => t.id === clave) || s.tarjetas.find(t => {
     const n = E.normalizar(t.nombre);
     return clave === 'mp' ? n.includes('mercado pago') : n.split(/\s+/).includes(clave);
@@ -1901,6 +1902,9 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
         lineas.push(`<div class="fila"><span class="izq"><span class="nom">${t ? punto(t.id) + esc(t.nombre) : esc(o.tarjeta)}: ${o.items.length} compras</span><span class="chico">${esc(o.items.map(it => it[1]).filter((n, i, a) => a.indexOf(n) === i).join(', '))}${ya ? `. ${ya} ya las tenías: no se repiten` : ''}.</span></span><span class="der"><span class="num">${f(suma)}</span></span></div>`);
       } else if (o.op === 'quitarCompra') {
         lineas.push(`<div class="fila"><span class="izq"><span class="nom">Saco: ${esc(o.nombre || 'compra')} del ${E.fechaCorta(o.fecha)}</span><span class="chico">${esc(o.motivo || '')}</span></span><span class="der"><span class="num">${f(o.monto)}</span></span></div>`);
+      } else if (o.op === 'fijo') {
+        const x = buscarFijo(App.s, o.buscar);
+        lineas.push(`<div class="fila"><span class="izq"><span class="nom">${x ? esc(x.nombre) : `No encuentro "${esc(o.buscar)}" en tus mensuales`}</span><span class="chico">${x ? `Pasa de ${esc(E.nombreMedio(App.s, x.medio))} a ${esc(E.nombreMedio(App.s, o.medio))}: ya no suma a la tarjeta${o.nota ? '. ' + esc(o.nota) : ''}.` : 'No cambia nada.'}</span></span>${x && x.monto != null ? `<span class="der"><span class="num">${f(x.monto)}</span></span>` : ''}</div>`);
       } else if (o.op === 'comisionEstimada') {
         lineas.push(`<div class="fila"><span class="izq"><span class="nom">Comisión de ${E.mesNombre(o.periodo)}, estimada</span><span class="chico">Ventas USD ${o.ventasUSD.toLocaleString('es-AR')}. Se suma el día que se suma el básico, como "estimada". Antes no cuenta.</span></span><span class="der"><span class="num">${f(o.monto)}</span></span></div>`);
       } else if (o.op === 'config') {
@@ -1946,6 +1950,11 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
       if (o.op === 'quitarCompra') {
         const t = tarjetaPorClave(s, o.tarjeta), i = t ? s.compras.findIndex(c => c.medio === t.id && c.fecha === o.fecha && Math.abs(c.monto - o.monto) < 2) : -1;
         if (i >= 0) s.compras.splice(i, 1);
+        continue;
+      }
+      if (o.op === 'fijo') {
+        const x = buscarFijo(s, o.buscar);
+        if (x && typeof o.medio === 'string' && (E.esTarjeta(s, o.medio) || E.MEDIOS_SIN_TARJETA[o.medio])) x.medio = o.medio;
         continue;
       }
       if (o.op === 'comisionEstimada') {
