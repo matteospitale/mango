@@ -463,8 +463,22 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
       ${s.tarjetas.map(t => bloqueTarjeta(t, h)).join('')}`;
   }
 
+  /* Lo que pagás ahora: el primer resumen que todavía no venció y tiene algo. Los vencidos sin pagar van aparte, como aviso. */
+  const resumenAhora = (s, t, h) => {
+    for (let i = -1; i <= 14; i++) {
+      const r = E.resumen(s, t.id, E.sumarMes(E.ymDe(h), i), h);
+      if (r.vence >= h && (r.restante >= 1 || E.faltaMonto(r))) return r;
+    }
+    return E.proximoDeTarjeta(s, t.id, h);
+  };
+  const vencidosSinPagar = (s, t, h) => {
+    const desde = s.config.inicio && s.config.inicio < E.ymDe(h) ? s.config.inicio : E.sumarMes(E.ymDe(h), -2), salida = [];
+    for (let ym = desde; ym <= E.ymDe(h); ym = E.sumarMes(ym, 1)) { const r = E.resumen(s, t.id, ym, h); if (r.vence < h && r.restante >= 1) salida.push(r); }
+    return salida;
+  };
+
   function bloqueTarjeta(t, h) {
-    const s = App.s, r = E.proximoDeTarjeta(s, t.id, h), ab = App.abiertos.has('t-' + t.id);
+    const s = App.s, r = resumenAhora(s, t, h), ab = App.abiertos.has('t-' + t.id), viejos = vencidosSinPagar(s, t, h);
     let estado;
     if (r.vencido) estado = pill('mal', 'Vencida', '×');
     else if (r.estado === 'parcial') estado = pill('ojo', 'Pago parcial', '!');
@@ -478,7 +492,9 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
     return `<section class="bloque">
       <div class="entre"><h3>${punto(t.id)}${esc(t.nombre)}</h3>${estado}</div>
       <div class="entre" style="align-items:flex-end"><div><span class="num grande">${falta ? 'Sin monto' : f(r.restante)}</span></div><span class="chico">${r.restante >= 1 || falta ? `${r.vencido ? 'Venció' : 'Vence'} ${esc(E.textoVence(r))}` : 'Nada por pagar'}</span></div>
+      <p class="chico">Resumen de ${esc(E.mesNombre(E.mesDelResumen(t, r.ym)))}: es lo que tenés que pagar ahora.</p>
       ${r.estado === 'parcial' ? `<p class="chico">Ya pagaste ${f(r.pagado)} de ${f(r.total)}.</p>` : ''}
+      ${viejos.map(v => `<div class="aviso mal"><strong>El resumen de ${esc(E.mesNombre(E.mesDelResumen(t, v.ym)))} (venció ${E.fechaCorta(v.vence)}, ${f(v.restante)}) figura sin pagar.</strong><span>Si ya está pagado, marcalo y desaparece.</span><button class="link" data-a="pagar" data-card="${t.id}" data-ym="${v.ym}">Ya está pagado</button></div>`).join('')}
       ${r.quien === 'definir' && (r.restante >= 1 || falta) ? '<p class="chico">Todavía no está definido quién la paga. No la resto de tu plata.</p>' : ''}
       <div class="btns">
         <button class="btn" data-a="pagar" data-card="${t.id}" data-ym="${r.ym}">Ya pagué</button>
