@@ -620,7 +620,20 @@
       const paga = i < (c.pagadas || 0) || E.resumen(s, t.id, ym, hoy).estado === 'pagado';
       if (!paga) { quedan++; if (!proxima) proxima = ym; }
     }
-    return { porCuota: c.monto / c.cuotas, total: c.monto, cuotas: c.cuotas, quedan, pagadas: c.cuotas - quedan, termina: sumarMes(primero, c.cuotas - 1), proxima, tarjeta: t.nombre };
+    const termina = sumarMes(primero, c.cuotas - 1);
+    return { porCuota: c.monto / c.cuotas, total: c.monto, cuotas: c.cuotas, quedan, pagadas: c.cuotas - quedan, termina, venceFin: E.resumen(s, t.id, termina, hoy).vence, resumenFin: E.mesDelResumen(t, termina), proxima, venceProxima: proxima ? E.resumen(s, t.id, proxima, hoy).vence : null, tarjeta: t.nombre };
+  };
+
+  /* El banco nombra cada resumen por el mes en que cierra: el que cierra en diciembre se paga en enero. */
+  E.mesDelResumen = (t, ym) => (t.vence > t.cierre ? ym : sumarMes(ym, -1));
+
+  /* En qué resumen cae una compra con tarjeta en 1 pago, y si ese resumen ya está pagado. */
+  E.resumenDeCompra = (s, c, hoy = E.hoyISO()) => {
+    const t = E.tarjeta(s, c.medio);
+    if (!t || c.cuotas > 1) return null;
+    const ym = c.primerVence || E.primerVencimiento(t, c.fecha), r = E.resumen(s, t.id, ym, hoy);
+    const pago = (r.pagos || []).map(p => p.fecha).sort().pop() || null;
+    return { tarjeta: t, ym, mes: E.mesDelResumen(t, ym), pagado: r.estado === 'pagado', fechaPago: pago, vence: r.vence };
   };
 
   /* Analiza la compra con todo lo que la app sabe: qué es, cuántas veces se repitió, cuánto pesa frente a tu tope y tus deudas, si va en cuotas y a qué hora fue. */

@@ -324,19 +324,20 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
     const falta = lista.reduce((t, x) => t + x.e.porCuota * x.e.quedan, 0);
     const filtro = conCuotas.length > 1 ? `<div class="chips" role="group" aria-label="Filtrar por tarjeta">${[[null, 'Todas'], ...conCuotas.map(t => [t.id, t.nombre])].map(([id, n]) => `<button type="button" class="chip ${App.filtroCuotas === id ? 'on' : ''}" aria-pressed="${App.filtroCuotas === id}" data-a="filtroCuotas" data-id="${id || ''}">${id ? punto(id) : ''}${esc(n)}</button>`).join('')}</div>` : '';
     const totales = `<div class="totales-cuotas"><div><span class="chico">Por mes</span><span class="num num-fila">${f(porMes)}</span></div><div><span class="chico">Falta pagar</span><span class="num num-fila">${f(falta)}</span></div><div><span class="chico">Compras</span><span class="num num-fila">${lista.length}</span></div></div>`;
-    const quedan = q => (q === 1 ? 'Última' : `Quedan ${q}`);
+    const estado = e => `Pagaste ${e.pagadas} de ${e.cuotas} · ${e.quedan === 1 ? 'falta la última' : `faltan ${e.quedan}`}`;
+    const fin = e => `Resumen de ${E.mesNombre(e.resumenFin)} · vence ${E.fechaCorta(e.venceFin)}`;
     const filas = lista.map(({ c, e }) => `<tr data-a="compra" data-id="${c.id}">
         <td><span class="nom">${punto(c.medio)}${esc(c.nombre)}</span></td><td>${esc(categoria(c))}</td><td>${esc(e.tarjeta)}</td>
-        <td class="num">${f(e.porCuota)}</td><td class="num">${f(e.total)}</td><td>${e.pagadas} de ${e.cuotas} · ${quedan(e.quedan)}</td><td>${esc(mesFin(e.termina))}</td></tr>`).join('');
+        <td class="num">${f(e.porCuota)}</td><td class="num">${f(e.total)}</td><td>${esc(estado(e))}</td><td>${esc(fin(e))}</td></tr>`).join('');
     const celu = lista.map(({ c, e }) => `<button class="fila" data-a="compra" data-id="${c.id}">
-        <span class="izq"><span class="nom">${punto(c.medio)}${esc(c.nombre)}</span><span class="chico">${esc(categoria(c))} · ${esc(e.tarjeta)}</span><span class="chico">${quedan(e.quedan)}${e.quedan > 1 ? ' cuotas' : ' cuota'} · termina en ${esc(mesFin(e.termina))}</span></span>
+        <span class="izq"><span class="nom">${punto(c.medio)}${esc(c.nombre)}</span><span class="chico">${esc(categoria(c))} · ${esc(e.tarjeta)}</span><span class="chico">${esc(estado(e))}</span><span class="chico">La última: ${esc(fin(e).charAt(0).toLowerCase() + fin(e).slice(1))}</span></span>
         <span class="der"><span class="num">${f(e.porCuota)}<span class="chico tercero"> /mes</span></span><span class="chico">Total ${f(e.total)}</span></span></button>`).join('');
     return `<section class="bloque ancho">
         <h2>Cuotas en curso</h2>
         ${filtro}
         ${totales}
         <div class="lista solo-celu">${celu}</div>
-        <table class="tabla tabla-cuotas solo-ancha"><thead><tr><th>Compra</th><th>Qué es</th><th>Tarjeta</th><th>Por cuota</th><th>Total</th><th>Cuotas</th><th>Termina</th></tr></thead><tbody>${filas}</tbody></table>
+        <table class="tabla tabla-cuotas solo-ancha"><thead><tr><th>Compra</th><th>Qué es</th><th>Tarjeta</th><th>Por cuota</th><th>Total</th><th>Cuotas</th><th>La última</th></tr></thead><tbody>${filas}</tbody></table>
       </section>`;
   }
 
@@ -359,10 +360,27 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
     const s = App.s, h = hoy();
     const enCurso = new Set(s.compras.filter(c => { const e = E.estadoCuotas(s, c, h); return e && e.quedan > 0; }).map(c => c.id));
     /* El filtro de tarjeta de Cuotas en curso también filtra las compras de abajo. */
-    const compras = [...s.compras].filter(c => !enCurso.has(c.id) && (!App.filtroCuotas || c.medio === App.filtroCuotas)).sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0)).slice(0, 60);
+    const visibles = [...s.compras].filter(c => !enCurso.has(c.id) && (!App.filtroCuotas || c.medio === App.filtroCuotas)).sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0));
+    /* Las compras de un resumen que ya pagaste van aparte, cerradas: no son gasto pendiente. */
+    const pagadas = new Map(), compras = [];
+    for (const c of visibles) {
+      const r = E.resumenDeCompra(s, c, h);
+      if (r && r.pagado) {
+        const k = `${r.tarjeta.id}:${r.ym}`;
+        if (!pagadas.has(k)) pagadas.set(k, { k, r, items: [] });
+        pagadas.get(k).items.push(c);
+      } else if (compras.length < 60) compras.push(c);
+    }
+    const bloquePagadas = [...pagadas.values()].sort((a, b) => (a.r.ym < b.r.ym ? 1 : -1)).map(g => {
+      const ab = App.abiertos.has('pag-' + g.k), total = g.items.reduce((u, c) => u + c.monto, 0);
+      return `<section class="bloque ancho">
+          <button class="fila" data-a="toggle" data-id="pag-${g.k}" aria-expanded="${ab}" style="border:0;padding:0"><span class="izq"><span class="nom">${punto(g.r.tarjeta.id)}${esc(g.r.tarjeta.nombre)} · resumen de ${esc(E.mesNombre(g.r.mes))}</span><span class="chico">Ya pagado${g.r.fechaPago ? ` el ${E.fechaCorta(g.r.fechaPago)}` : ''} · ${g.items.length} ${g.items.length === 1 ? 'compra' : 'compras'} en 1 pago · ${ab ? 'tocá para cerrar' : 'tocá para ver'}</span></span><span class="der">${pill('bien', 'Pagado', '✓')}<span class="chico num">${f(total)}</span></span></button>
+          ${ab ? `<div class="lista solo-celu">${g.items.map(filaCompra).join('')}</div>${tablaCompras(g.items)}` : ''}
+        </section>`;
+    }).join('');
     const grupos = [];
     for (const c of compras) {
-      const titulo = c.fecha === h ? 'Hoy' : c.fecha === E.sumarDias(h, -1) ? 'Ayer' : (c.fuente === 'notion' ? 'Cuotas que traje de tu Notion' : c.fuente === 'resumen' ? 'Cuotas de tus resúmenes' : E.fechaLarga(c.fecha));
+      const titulo = c.fecha === h ? 'Hoy' : c.fecha === E.sumarDias(h, -1) ? 'Ayer' : E.fechaLarga(c.fecha);
       let g = grupos[grupos.length - 1];
       if (!g || g.titulo !== titulo) { g = { titulo, items: [] }; grupos.push(g); }
       g.items.push(c);
@@ -380,7 +398,8 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
         <button class="btn prim lleno">Guardar</button>
       </form>
       ${bloqueCuotas(s)}
-      ${grupos.length ? grupos.map(g => `<h2 class="grupo">${esc(g.titulo)}</h2><section class="bloque ancho"><div class="lista solo-celu">${g.items.map(filaCompra).join('')}</div>${tablaCompras(g.items)}</section>`).join('') : (enCurso.size ? '' : '<p class="sub">Cuando guardes una compra, aparece acá.</p>')}`;
+      ${grupos.length ? grupos.map(g => `<h2 class="grupo">${esc(g.titulo)}</h2><section class="bloque ancho"><div class="lista solo-celu">${g.items.map(filaCompra).join('')}</div>${tablaCompras(g.items)}</section>`).join('') : (enCurso.size || pagadas.size ? '' : '<p class="sub">Cuando guardes una compra, aparece acá.</p>')}
+      ${bloquePagadas ? `<h2 class="grupo">Resúmenes ya pagados</h2>${bloquePagadas}` : ''}`;
   }
 
   function hojaCompra(id) {
