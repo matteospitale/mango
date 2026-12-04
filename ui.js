@@ -580,6 +580,7 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
         <h2>Vencido a hoy</h2>
         <p><span class="num grande v-bien">${f(c.vencido)}</span></p>
         ${c.porVencer >= 1 ? `<p class="chico">Y vence ${f(c.porVencer)} más.</p>` : ''}
+        ${(() => { const pd = E.proximoDevengo(s, h); return pd ? `<p class="chico">El ${E.fechaCorta(pd.fecha)} se suma solo el básico de ${E.mesNombre(pd.periodo)} (${f(pd.monto)}). Hasta ese día no cuenta.</p>` : ''; })()}
         ${c.estimado >= 1 ? `<p class="chico">De todo esto, ${f(c.estimado)} es estimado por vos: todavía no te lo confirmaron.</p>` : ''}
         <button class="btn prim lleno" data-a="cobre">Cobré</button>
         <div class="btns"><button class="btn" data-a="sumarSueldo">Sumar sueldo</button><button class="btn" data-a="sumarComision">Sumar comisión</button></div>
@@ -1269,6 +1270,7 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
   };
 
   function render() {
+    if (App.fase === 'app' && App.s && !B() && E.devengar(App.s, hoy())) { guardar(); setTimeout(() => toast('Se sumó el básico de este mes a lo que te deben.'), 0); }
     /* Saco el sueldo que había puesto yo y el tope de ejemplo de $200.000: no supongo ingresos. Una sola vez. */
     if (App.fase === 'app' && App.s && !B() && !(App.s.config.importados || []).includes('sin-ingresos')) {
       const s = App.s;
@@ -1883,6 +1885,7 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
         if (num(o.sueldo)) partes.push(`básico para "Sumar sueldo" ${f(o.sueldo)}`);
         if (num(o.sueldoDia)) partes.push(`el sueldo vence el ${o.sueldoDia}`);
         if (num(o.comisionDia)) partes.push(`la comisión vence el ${o.comisionDia}`);
+        if (o.autoSueldo && num(o.sueldo)) partes.push(`desde el ${o.sueldoDia || 10}/${String(o.autoDesde || '').slice(5)}, cada día ${o.sueldoDia || 10} se suma solo el básico del mes anterior (${f(o.sueldo)}) y su comisión sin monto. Antes de ese día no se cuenta`);
         lineas.push(`<div class="fila"><span class="izq"><span class="nom">Ajustes</span><span class="chico">${esc(partes.join(' · '))}</span></span></div>`);
       }
     }
@@ -1903,6 +1906,8 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
         if (num(o.sueldo)) s.config.sueldo = o.sueldo;
         if (num(o.sueldoDia) >= 1 && o.sueldoDia <= 31) s.config.sueldoDia = o.sueldoDia;
         if (num(o.comisionDia) >= 1 && o.comisionDia <= 31) s.config.comisionDia = o.comisionDia;
+        if (typeof o.autoSueldo === 'boolean') s.config.autoSueldo = o.autoSueldo;
+        if (/^\d{4}-\d{2}$/.test(o.autoDesde || '')) s.config.autoDesde = o.autoDesde;
       }
     }
     E.tocar(s);

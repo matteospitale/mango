@@ -708,6 +708,37 @@
     return { tipo, periodo, concepto: `Comisión de ${mesNombre(periodo)}`, monto: null, vence: fechaEn(cobraEn, cfg.comisionDia) };
   };
 
+  /* El básico se suma solo, recién el día que vence: el día de cobro de cada mes entra el sueldo del mes anterior,
+     y la comisión de ese mes queda sin monto para que la completes. Antes de esa fecha no se cuenta nada. */
+  E.devengar = (s, hoy = E.hoyISO()) => {
+    const c = s.config;
+    if (!c.autoSueldo || !(c.sueldo >= 1) || !/^\d{4}-\d{2}$/.test(c.autoDesde || '')) return false;
+    let cambio = false;
+    for (let m = c.autoDesde; m <= ymDe(hoy); m = sumarMes(m, 1)) {
+      const vence = fechaEn(m, Number(c.sueldoDia) || 10);
+      if (vence > hoy) break;
+      const periodo = sumarMes(m, -1);
+      if (!s.cobros.items.some(i => i.tipo === 'sueldo' && i.periodo === periodo)) {
+        s.cobros.items.push({ id: E.uid(), concepto: `Sueldo de ${mesNombre(periodo)}`, tipo: 'sueldo', periodo, monto: c.sueldo, vence, estado: 'confirmado', auto: true, ajustes: [] });
+        cambio = true;
+      }
+      if (!s.cobros.items.some(i => i.tipo === 'comision' && i.periodo === periodo)) {
+        s.cobros.items.push({ id: E.uid(), concepto: `Comisión de ${mesNombre(periodo)}`, tipo: 'comision', periodo, monto: null, vence: fechaEn(m, Number(c.comisionDia) || Number(c.sueldoDia) || 10), estado: 'sinmonto', auto: true, ajustes: [] });
+        cambio = true;
+      }
+    }
+    if (cambio) E.tocar(s);
+    return cambio;
+  };
+  /* Cuándo se suma el próximo básico, para mostrarlo. */
+  E.proximoDevengo = (s, hoy = E.hoyISO()) => {
+    const c = s.config;
+    if (!c.autoSueldo || !(c.sueldo >= 1)) return null;
+    const dia = Number(c.sueldoDia) || 10, { d } = partes(hoy);
+    const m = d < dia ? ymDe(hoy) : sumarMes(ymDe(hoy), 1);
+    return { fecha: fechaEn(m < c.autoDesde ? c.autoDesde : m, dia), monto: c.sueldo, periodo: sumarMes(m < c.autoDesde ? c.autoDesde : m, -1) };
+  };
+
   E.registrarEntrada = (s, { monto, fecha, origen, nota }) => {
     const id = E.uid();
     /* Solo "trabajo" baja lo que te deben. El otro trabajo cuenta para el promedio; el resto solo suma a la plata en mano. */
