@@ -692,7 +692,7 @@
     niv.forEach((n, i) => { if (neto >= n.desde) { pct = n.pct; nivel = i + 1; } });
     if (nivel && !niv.some(n => n.modo === 'diferencia')) usd = neto * pct;
     else for (let i = 0; i < nivel; i++) {
-      const n = niv[i], ini = n.modo === 'diferencia' ? n.desde - 1 : 0, fin = i + 1 < nivel ? niv[i + 1].desde - 1 : neto;
+      const n = niv[i], ini = n.modo === 'diferencia' ? n.desde : 0, fin = i + 1 < nivel ? niv[i + 1].desde : neto;
       usd += Math.max(0, Math.min(neto, fin) - ini) * n.pct;
     }
     return { neto, pct, nivel, usd, ars: Math.round(usd * tc * 100) / 100, nombre: nivel ? niv[nivel - 1].nombre || null : null };
@@ -723,7 +723,8 @@
         cambio = true;
       }
       if (!s.cobros.items.some(i => i.tipo === 'comision' && i.periodo === periodo)) {
-        s.cobros.items.push({ id: E.uid(), concepto: `Comisión de ${mesNombre(periodo)}`, tipo: 'comision', periodo, monto: null, vence: fechaEn(m, Number(c.comisionDia) || Number(c.sueldoDia) || 10), estado: 'sinmonto', auto: true, ajustes: [] });
+        const est = (c.comisionesEstimadas || {})[periodo];
+        s.cobros.items.push({ id: E.uid(), concepto: `Comisión de ${mesNombre(periodo)}`, tipo: 'comision', periodo, monto: est ? est.monto : null, ventasUSD: est ? est.ventasUSD : undefined, vence: fechaEn(m, Number(c.comisionDia) || Number(c.sueldoDia) || 10), estado: est ? 'estimado' : 'sinmonto', auto: true, ajustes: [] });
         cambio = true;
       }
     }

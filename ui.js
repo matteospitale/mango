@@ -1850,7 +1850,11 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
 
   /* ---------- Datos que te paso por link privado ----------
      Van después del # del link: no viajan a ningún servidor ni quedan en el código. Se aplican solo si los confirmás. */
-  const OPS_DATOS = ['cobros', 'comision', 'config'];
+  const OPS_DATOS = ['cobros', 'comision', 'config', 'resumenPagado', 'tarjeta', 'compras', 'quitarCompra', 'comisionEstimada'];
+  const tarjetaPorClave = (s, clave) => s.tarjetas.find(t => t.id === clave) || s.tarjetas.find(t => {
+    const n = E.normalizar(t.nombre);
+    return clave === 'mp' ? n.includes('mercado pago') : n.split(/\s+/).includes(clave);
+  });
   /* Acepta el link entero o solo el código. "z" adelante = comprimido. */
   const codigoDe = texto => { const m = String(texto || '').trim().match(/(?:#datos=)?(z?[A-Za-z0-9_-]{20,})\s*$/); return m ? m[1] : null; };
   const leerCodigo = async codigo => {
@@ -1879,6 +1883,20 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
         lineas.push(`<div class="fila"><span class="izq"><span class="chico">Pagos: ${o.pagos.map(p => `${E.fechaCorta(p.fecha)} ${fc(p.monto)}`).join(' · ')}</span></span></div>`);
       } else if (o.op === 'comision') {
         lineas.push(`<div class="fila"><span class="izq"><span class="nom">Tus niveles de comisión</span><span class="chico">${o.niveles.map(n => `${esc(n.nombre || '')} desde USD ${n.desde.toLocaleString('es-AR')}: ${Math.round(n.pct * 1000) / 10}% ${n.modo === 'diferencia' ? 'sobre la diferencia' : 'sobre el total'}`).join(' · ')}</span></span></div>`);
+      } else if (o.op === 'resumenPagado') {
+        const t = tarjetaPorClave(App.s, o.tarjeta);
+        lineas.push(`<div class="fila"><span class="izq"><span class="nom">${t ? punto(t.id) + esc(t.nombre) : esc(o.tarjeta)}: resumen de ${E.mesNombre(o.ym)} pagado</span><span class="chico">Queda pagado completo el ${E.fechaCorta(o.fecha)}. No toca tu plata.${o.nota ? ' ' + esc(o.nota) : ''}</span></span><span class="der"><span class="num">${f(o.total)}</span></span></div>`);
+      } else if (o.op === 'tarjeta') {
+        const t = tarjetaPorClave(App.s, o.tarjeta);
+        lineas.push(`<div class="fila"><span class="izq"><span class="nom">${t ? esc(t.nombre) : esc(o.tarjeta)}: fechas</span><span class="chico">Cierra el ${o.cierre} y vence el ${o.vence}${o.nota ? `. ${esc(o.nota)}` : ''}.</span></span></div>`);
+      } else if (o.op === 'compras') {
+        const t = tarjetaPorClave(App.s, o.tarjeta), suma = o.items.reduce((u, it) => u + it[2], 0);
+        const ya = t ? o.items.filter(it => yaTieneCompra(App.s, t.id, it)).length : 0;
+        lineas.push(`<div class="fila"><span class="izq"><span class="nom">${t ? punto(t.id) + esc(t.nombre) : esc(o.tarjeta)}: ${o.items.length} compras</span><span class="chico">${esc(o.items.map(it => it[1]).filter((n, i, a) => a.indexOf(n) === i).join(', '))}${ya ? `. ${ya} ya las tenías: no se repiten` : ''}.</span></span><span class="der"><span class="num">${f(suma)}</span></span></div>`);
+      } else if (o.op === 'quitarCompra') {
+        lineas.push(`<div class="fila"><span class="izq"><span class="nom">Saco: ${esc(o.nombre || 'compra')} del ${E.fechaCorta(o.fecha)}</span><span class="chico">${esc(o.motivo || '')}</span></span><span class="der"><span class="num">${f(o.monto)}</span></span></div>`);
+      } else if (o.op === 'comisionEstimada') {
+        lineas.push(`<div class="fila"><span class="izq"><span class="nom">Comisión de ${E.mesNombre(o.periodo)}, estimada</span><span class="chico">Ventas USD ${o.ventasUSD.toLocaleString('es-AR')}. Se suma el día que se suma el básico, como "estimada". Antes no cuenta.</span></span><span class="der"><span class="num">${f(o.monto)}</span></span></div>`);
       } else if (o.op === 'config') {
         const partes = [];
         if (num(o.tc)) partes.push(`dólar de comisiones ${f(o.tc)}`);
@@ -1891,8 +1909,46 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
     }
     return lineas.join('');
   }
+  const yaTieneCompra = (s, medio, [fecha, , cuota, n = 1]) => s.compras.some(c => c.medio === medio && c.fecha === fecha && Math.abs(c.monto / (c.cuotas || 1) - cuota) < 2 && (c.cuotas || 1) === n);
   function aplicarDatos(s, d) {
     for (const o of d.ops) {
+      if (o.op === 'resumenPagado' || o.op === 'tarjeta' || o.op === 'compras') {
+        const t = tarjetaPorClave(s, o.tarjeta);
+        if (!t) continue;
+        if (o.op === 'resumenPagado' && num(o.total) && /^\d{4}-\d{2}$/.test(o.ym)) {
+          const key = `${t.id}:${o.ym}`, rec = (s.resumenes[key] = s.resumenes[key] || {});
+          rec.real = o.total;
+          rec.pagos = (rec.pagos || []).filter(p => !p.importado);
+          const ya = rec.pagos.reduce((u, p) => u + p.monto, 0);
+          if (o.total - ya >= 1) rec.pagos.push({ id: E.uid(), monto: Math.round((o.total - ya) * 100) / 100, fecha: fechaOk(o.fecha) ? o.fecha : hoy(), quien: 'yo', nota: 'Pagado', importado: true });
+        } else if (o.op === 'tarjeta') {
+          if (num(o.cierre) >= 1 && o.cierre <= 31) { t.cierre = o.cierre; t.cierreEstimado = false; }
+          if (num(o.vence) >= 1 && o.vence <= 31) { t.vence = o.vence; delete t.venceHasta; }
+        } else if (o.op === 'compras') {
+          for (const it of o.items) {
+            const [fecha, nombre, cuota, n = 1, va = 1, categoria = null] = it;
+            if (!fechaOk(fecha) || !num(cuota) || yaTieneCompra(s, t.id, it)) continue;
+            const monto = Math.round(cuota * n * 100) / 100;
+            const a = E.clasificar(s, { nombre, monto, cuotas: n }, fecha);
+            const compra = { id: E.uid(), nombre: String(nombre).slice(0, 60), monto, cuotas: n, medio: t.id, fecha, texto: '', clase: a.clase, motivo: a.motivo, fuente: 'resumen', categoria: categoria || null };
+            if (n > 1 && /^\d{4}-\d{2}$/.test(o.ym || '')) { compra.primerVence = E.sumarMes(o.ym, -(va - 1)); compra.pagadas = va; }
+            s.compras.push(compra);
+          }
+        }
+        continue;
+      }
+      if (o.op === 'quitarCompra') {
+        const t = tarjetaPorClave(s, o.tarjeta), i = t ? s.compras.findIndex(c => c.medio === t.id && c.fecha === o.fecha && Math.abs(c.monto - o.monto) < 2) : -1;
+        if (i >= 0) s.compras.splice(i, 1);
+        continue;
+      }
+      if (o.op === 'comisionEstimada') {
+        if (!/^\d{4}-\d{2}$/.test(o.periodo) || !num(o.monto)) continue;
+        s.config.comisionesEstimadas = { ...(s.config.comisionesEstimadas || {}), [o.periodo]: { monto: o.monto, ventasUSD: num(o.ventasUSD) } };
+        const it = s.cobros.items.find(x => x.tipo === 'comision' && x.periodo === o.periodo);
+        if (it && it.monto == null) { it.monto = o.monto; it.ventasUSD = num(o.ventasUSD); it.estado = 'estimado'; }
+        continue;
+      }
       if (o.op === 'cobros') {
         const viejos = new Set((s.cobros.pagos || []).map(p => p.id));
         s.cobros.items = o.items.filter(i => i.concepto && fechaOk(i.vence)).map((i, k) => ({ id: E.uid(), concepto: String(i.concepto).slice(0, 80), tipo: ['sueldo', 'comision', 'otro'].includes(i.tipo) ? i.tipo : 'otro', monto: num(i.monto), vence: i.vence, estado: i.monto == null ? 'sinmonto' : (i.estado === 'estimado' ? 'estimado' : 'confirmado'), periodo: /^\d{4}-\d{2}$/.test(i.periodo || '') ? i.periodo : undefined, orden: k, ajustes: [] }));
