@@ -1900,7 +1900,7 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
 
   /* ---------- Datos que te paso por link privado ----------
      Van después del # del link: no viajan a ningún servidor ni quedan en el código. Se aplican solo si los confirmás. */
-  const OPS_DATOS = ['cobros', 'comision', 'config', 'resumenPagado', 'tarjeta', 'compras', 'quitarCompra', 'comisionEstimada', 'fijo'];
+  const OPS_DATOS = ['cobros', 'comision', 'config', 'resumenPagado', 'tarjeta', 'compras', 'quitarCompra', 'comisionEstimada', 'fijo', 'correrCuotas', 'moverResumen'];
   const buscarFijo = (s, buscar) => (s.fijos || []).find(x => E.normalizar(x.nombre).includes(E.normalizar(buscar)));
   const tarjetaPorClave = (s, clave) => s.tarjetas.find(t => t.id === clave) || s.tarjetas.find(t => {
     const n = E.normalizar(t.nombre);
@@ -1948,6 +1948,12 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
         lineas.push(`<div class="fila"><span class="izq"><span class="nom">${t ? punto(t.id) + esc(t.nombre) : esc(o.tarjeta)}: ${o.items.length} compras</span><span class="chico">${esc(o.items.map(it => it[1]).filter((n, i, a) => a.indexOf(n) === i).join(', '))}${ya ? `. ${ya} ya las tenías: no se repiten` : ''}.</span></span><span class="der"><span class="num">${f(suma)}</span></span></div>`);
       } else if (o.op === 'quitarCompra') {
         lineas.push(`<div class="fila"><span class="izq"><span class="nom">Saco: ${esc(o.nombre || 'compra')} del ${E.fechaCorta(o.fecha)}</span><span class="chico">${esc(o.motivo || '')}</span></span><span class="der"><span class="num">${f(o.monto)}</span></span></div>`);
+      } else if (o.op === 'correrCuotas') {
+        const t = tarjetaPorClave(App.s, o.tarjeta), cs = t ? App.s.compras.filter(c => c.medio === t.id && c.cuotas > 1 && o.nombres.some(n => E.normalizar(c.nombre).includes(E.normalizar(n)))) : [];
+        lineas.push(`<div class="fila"><span class="izq"><span class="nom">${t ? punto(t.id) + esc(t.nombre) : esc(o.tarjeta)}: corro ${o.meses} ${o.meses === 1 ? 'mes' : 'meses'} las cuotas de ${esc(cs.map(c => c.nombre).join(', ') || 'nada (no las encuentro)')}</span><span class="chico">${esc(o.nota || '')}</span></span></div>`);
+      } else if (o.op === 'moverResumen') {
+        const t = tarjetaPorClave(App.s, o.tarjeta);
+        lineas.push(`<div class="fila"><span class="izq"><span class="nom">${t ? punto(t.id) + esc(t.nombre) : esc(o.tarjeta)}: el pago de tu papá va al resumen que venció el ${E.fechaCorta(E.fechaEn(o.a, t ? t.vence : 17))}</span><span class="chico">${esc(o.nota || '')}</span></span></div>`);
       } else if (o.op === 'fijo') {
         const x = buscarFijo(App.s, o.buscar);
         lineas.push(`<div class="fila"><span class="izq"><span class="nom">${x ? esc(x.nombre) : `No encuentro "${esc(o.buscar)}" en tus mensuales`}</span><span class="chico">${x ? `Pasa de ${esc(E.nombreMedio(App.s, x.medio))} a ${esc(E.nombreMedio(App.s, o.medio))}: ya no suma a la tarjeta${o.nota ? '. ' + esc(o.nota) : ''}.` : 'No cambia nada.'}</span></span>${x && x.monto != null ? `<span class="der"><span class="num">${f(x.monto)}</span></span>` : ''}</div>`);
@@ -1996,6 +2002,23 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
       if (o.op === 'quitarCompra') {
         const t = tarjetaPorClave(s, o.tarjeta), i = t ? s.compras.findIndex(c => c.medio === t.id && c.fecha === o.fecha && Math.abs(c.monto - o.monto) < 2) : -1;
         if (i >= 0) s.compras.splice(i, 1);
+        continue;
+      }
+      if (o.op === 'correrCuotas') {
+        const t = tarjetaPorClave(s, o.tarjeta);
+        if (!t || !num(o.meses) || !Array.isArray(o.nombres)) continue;
+        for (const c of s.compras.filter(c => c.medio === t.id && c.cuotas > 1 && o.nombres.some(n => E.normalizar(c.nombre).includes(E.normalizar(n))))) {
+          c.primerVence = E.sumarMes(c.primerVence || E.primerVencimiento(t, c.fecha), o.meses);
+        }
+        continue;
+      }
+      if (o.op === 'moverResumen') {
+        const t = tarjetaPorClave(s, o.tarjeta), de = t && s.resumenes[`${t.id}:${o.de}`];
+        if (!de || !/^\d{4}-\d{2}$/.test(o.a)) continue;
+        const k = `${t.id}:${o.a}`, dest = s.resumenes[k] || {};
+        s.resumenes[k] = { ...dest, ...de, pagos: [...(dest.pagos || []), ...(de.pagos || [])] };
+        if (dest.quien && dest.quien !== 'definir' && !de.quien) s.resumenes[k].quien = dest.quien;
+        delete s.resumenes[`${t.id}:${o.de}`];
         continue;
       }
       if (o.op === 'fijo') {
