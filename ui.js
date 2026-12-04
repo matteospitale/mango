@@ -361,30 +361,36 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
     const enCurso = new Set(s.compras.filter(c => { const e = E.estadoCuotas(s, c, h); return e && e.quedan > 0; }).map(c => c.id));
     /* El filtro de tarjeta de Cuotas en curso también filtra las compras de abajo. */
     const visibles = [...s.compras].filter(c => !enCurso.has(c.id) && (!App.filtroCuotas || c.medio === App.filtroCuotas)).sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0));
-    /* Las compras de un resumen que ya pagaste van aparte, cerradas: no son gasto pendiente. */
-    const pagadas = new Map(), compras = [];
+    /* Abajo de las cuotas, solo lo que falta pagar: compras con tarjeta de resúmenes que no pagaste.
+       Todo lo demás (resúmenes pagados, cuotas terminadas, efectivo y transferencias) va a "Ya pagado". */
+    const porPagar = new Map(), pagadas = new Map(), terminadas = [], alContado = new Map();
     for (const c of visibles) {
+      if (c.cuotas > 1 && E.esTarjeta(s, c.medio)) { terminadas.push(c); continue; }
       const r = E.resumenDeCompra(s, c, h);
-      if (r && r.pagado) {
-        const k = `${r.tarjeta.id}:${r.ym}`;
-        if (!pagadas.has(k)) pagadas.set(k, { k, r, items: [] });
-        pagadas.get(k).items.push(c);
-      } else if (compras.length < 60) compras.push(c);
+      if (!r) { const m = E.ymDe(c.fecha); if (!alContado.has(m)) alContado.set(m, []); alContado.get(m).push(c); continue; }
+      const k = `${r.tarjeta.id}:${r.ym}`, destino = r.pagado ? pagadas : porPagar;
+      if (!destino.has(k)) destino.set(k, { k, r, items: [] });
+      destino.get(k).items.push(c);
     }
-    const bloquePagadas = [...pagadas.values()].sort((a, b) => (a.r.ym < b.r.ym ? 1 : -1)).map(g => {
-      const ab = App.abiertos.has('pag-' + g.k), total = g.items.reduce((u, c) => u + c.monto, 0);
+    const tabla = items => `<div class="lista solo-celu">${items.map(filaCompra).join('')}</div>${tablaCompras(items)}`;
+    const suma = items => items.reduce((u, c) => u + c.monto, 0);
+    const bloquePorPagar = [...porPagar.values()].sort((a, b) => (a.r.vence < b.r.vence ? -1 : 1)).map(g => `<section class="bloque ancho">
+        <div class="entre"><span><span class="nom">${punto(g.r.tarjeta.id)}${esc(g.r.tarjeta.nombre)} · resumen de ${esc(E.mesNombre(g.r.mes))}</span><span class="chico" style="display:block">Vence ${E.fechaCorta(g.r.vence)} · ${g.items.length} ${g.items.length === 1 ? 'compra' : 'compras'} en 1 pago</span></span><span class="num num-fila">${f(suma(g.items))}</span></div>
+        ${tabla(g.items)}
+      </section>`).join('');
+    const cerrado = (id, titulo, sub, total, items) => {
+      const ab = App.abiertos.has(id);
       return `<section class="bloque ancho">
-          <button class="fila" data-a="toggle" data-id="pag-${g.k}" aria-expanded="${ab}" style="border:0;padding:0"><span class="izq"><span class="nom">${punto(g.r.tarjeta.id)}${esc(g.r.tarjeta.nombre)} · resumen de ${esc(E.mesNombre(g.r.mes))}</span><span class="chico">Ya pagado${g.r.fechaPago ? ` el ${E.fechaCorta(g.r.fechaPago)}` : ''} · ${g.items.length} ${g.items.length === 1 ? 'compra' : 'compras'} en 1 pago · ${ab ? 'tocá para cerrar' : 'tocá para ver'}</span></span><span class="der">${pill('bien', 'Pagado', '✓')}<span class="chico num">${f(total)}</span></span></button>
-          ${ab ? `<div class="lista solo-celu">${g.items.map(filaCompra).join('')}</div>${tablaCompras(g.items)}` : ''}
+          <button class="fila" data-a="toggle" data-id="${id}" aria-expanded="${ab}" style="border:0;padding:0"><span class="izq"><span class="nom">${titulo}</span><span class="chico">${sub} · ${ab ? 'tocá para cerrar' : 'tocá para ver'}</span></span><span class="der"><span class="chico num">${f(total)}</span></span></button>
+          ${ab ? tabla(items) : ''}
         </section>`;
-    }).join('');
-    const grupos = [];
-    for (const c of compras) {
-      const titulo = c.fecha === h ? 'Hoy' : c.fecha === E.sumarDias(h, -1) ? 'Ayer' : E.fechaLarga(c.fecha);
-      let g = grupos[grupos.length - 1];
-      if (!g || g.titulo !== titulo) { g = { titulo, items: [] }; grupos.push(g); }
-      g.items.push(c);
-    }
+    };
+    const yaPagado = [
+      ...[...pagadas.values()].sort((a, b) => (a.r.ym < b.r.ym ? 1 : -1)).map(g => cerrado('pag-' + g.k, `${punto(g.r.tarjeta.id)}${esc(g.r.tarjeta.nombre)} · resumen de ${esc(E.mesNombre(g.r.mes))}`, `Pagado${g.r.fechaPago ? ` el ${E.fechaCorta(g.r.fechaPago)}` : ''} · ${g.items.length} ${g.items.length === 1 ? 'compra' : 'compras'}`, suma(g.items), g.items)),
+      terminadas.length ? cerrado('pag-cuotas', 'Cuotas terminadas', `${terminadas.length} ${terminadas.length === 1 ? 'compra' : 'compras'} con todas las cuotas pagadas`, suma(terminadas), terminadas) : '',
+      ...[...alContado.entries()].map(([m, items]) => cerrado('pag-contado-' + m, `Efectivo, transferencia y débito · ${esc(E.mesAnio(m))}`, `${items.length} ${items.length === 1 ? 'compra' : 'compras'}`, suma(items), items))
+    ].join('');
+    const abPagado = App.abiertos.has('ya-pagado');
     const p = E.parsearCompra(App.texto);
     return `
       <header class="cab"><div><h1>Cargar</h1></div></header>
@@ -398,8 +404,8 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
         <button class="btn prim lleno">Guardar</button>
       </form>
       ${bloqueCuotas(s)}
-      ${grupos.length ? grupos.map(g => `<h2 class="grupo">${esc(g.titulo)}</h2><section class="bloque ancho"><div class="lista solo-celu">${g.items.map(filaCompra).join('')}</div>${tablaCompras(g.items)}</section>`).join('') : (enCurso.size || pagadas.size ? '' : '<p class="sub">Cuando guardes una compra, aparece acá.</p>')}
-      ${bloquePagadas ? `<h2 class="grupo">Resúmenes ya pagados</h2>${bloquePagadas}` : ''}`;
+      ${bloquePorPagar ? `<h2 class="grupo">Por pagar con tarjeta</h2>${bloquePorPagar}` : '<p class="sub">No tenés compras con tarjeta por pagar.</p>'}
+      ${yaPagado ? `<button class="link grupo" data-a="toggle" data-id="ya-pagado" aria-expanded="${abPagado}">${abPagado ? 'Ocultar lo ya pagado' : 'Ver lo ya pagado'}</button>${abPagado ? yaPagado : ''}` : ''}`;
   }
 
   function hojaCompra(id) {
