@@ -1312,6 +1312,7 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
     cerrar: cerrarHoja,
     actualizarApp: async () => {
       try { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch (e) { /* igual recargo */ }
+      try { await Promise.all(['./', 'index.html', 'engine.js', 'nube.js', 'ui.js', 'sw.js'].map(u => fetch(u, { cache: 'reload' }))); } catch (e) { /* igual recargo */ }
       location.reload();
     },
     aplicarDatos: () => { const d = App.datosLink; App.datosLink = null; limpiarHash(); cerrarHoja(); if (d) mutar(s => aplicarDatos(s, d), 'Listo, cargado.'); },

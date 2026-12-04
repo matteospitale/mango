@@ -1,5 +1,5 @@
 /* Deja la app disponible sin conexión. Con internet trae siempre la última versión. */
-const VERSION = 'mango-36';
+const VERSION = 'mango-37';
 const ARCHIVOS = ['./', 'index.html', 'engine.js', 'nube.js', 'ui.js', 'manifest.webmanifest', 'icono-180.png', 'icono-192.png', 'icono-512.png'];
 const FIREBASE = 'https://www.gstatic.com/firebasejs/';
 
@@ -32,7 +32,8 @@ self.addEventListener('fetch', e => {
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);
     const conTiempo = new Promise(res => setTimeout(() => res(null), 2500));
-    const deRed = fetch(req).then(r => {
+    /* no-cache: siempre pregunta si hay una versión nueva, así no queda una vieja guardada por el navegador. */
+    const deRed = fetch(req, { cache: 'no-cache' }).then(r => {
       if (r && r.ok) cache.put(req, r.clone());
       return r;
     }).catch(() => null);
