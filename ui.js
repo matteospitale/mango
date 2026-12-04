@@ -880,6 +880,7 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
       <button class="btn prim lleno">Guardar ajustes</button>
     </form>
     ${bloqueCuenta()}
+    <section class="bloque"><h2>Datos que te pasó Claude</h2><form data-form="pegarDatos">${campo('pd-codigo', 'Pegá el link o el código', '', { ph: 'https://…#datos=…', extra: 'autocapitalize="none" autocorrect="off" spellcheck="false"' })}<button class="btn lleno">Revisar</button></form></section>
     ${bloqueCopia(s)}`, '', { ancha: true });
     cargarAcceso();
   }
@@ -1679,6 +1680,12 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
       mutar(s => E.sumarCobro(s, { concepto, monto, vence: val('sc-vence') || hoy(), estado: val('sc-estado') }), 'Sumado a lo que te deben.');
     },
     compro: () => { App.comproHecho = true; App.comproSalto = true; render(); const el = document.querySelector('.veredicto'); if (el) el.scrollIntoView({ block: 'nearest' }); },
+    pegarDatos: (form, val) => {
+      const c = codigoDe(val('pd-codigo'));
+      if (!c) { toast('No encuentro el código en lo que pegaste.'); return; }
+      cerrarHoja();
+      setTimeout(() => revisarDatosLink(c), 300);
+    },
     ajustes: (form, val) => {
       const s0 = App.s, caja = E.parsearMonto(val('a-caja')), topeTxt = val('a-tope').trim(), tope = topeTxt ? E.parsearMonto(topeTxt) : null, tc = E.parsearMonto(val('a-tc'));
       if (caja == null || (topeTxt && !tope) || !tc) { toast('Revisá tu plata, el tope y el dólar de comisiones.'); return; }
@@ -1770,7 +1777,7 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('hoja').hidden) cerrarHoja(); });
   window.addEventListener('resize', () => { const caja = $('tabs').firstElementChild; if (caja && !$('tabs').hidden) colocarFondo(caja, false); });
-  window.addEventListener('hashchange', () => { if (location.hash.startsWith('#datos=')) { App.datosVistos = false; revisarDatosLink(); return; } const t = location.hash.slice(1); if (VISTAS[t] && t !== App.tab) ir(t); });
+  window.addEventListener('hashchange', () => { if (location.hash.startsWith('#datos=')) { const c = codigoDe(location.hash); if (c) revisarDatosLink(c); return; } const t = location.hash.slice(1); if (VISTAS[t] && t !== App.tab) ir(t); });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || !App.s || !$('hoja').hidden) return;
     const activo = document.activeElement;
@@ -1842,17 +1849,21 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
   /* ---------- Datos que te paso por link privado ----------
      Van después del # del link: no viajan a ningún servidor ni quedan en el código. Se aplican solo si los confirmás. */
   const OPS_DATOS = ['cobros', 'comision', 'config'];
-  const leerDatosLink = () => {
-    const m = location.hash.match(/^#datos=([A-Za-z0-9_-]+)$/);
-    if (!m) return null;
+  /* Acepta el link entero o solo el código. "z" adelante = comprimido. */
+  const codigoDe = texto => { const m = String(texto || '').trim().match(/(?:#datos=)?(z?[A-Za-z0-9_-]{20,})\s*$/); return m ? m[1] : null; };
+  const leerCodigo = async codigo => {
     try {
-      const b = m[1].replace(/-/g, '+').replace(/_/g, '/');
-      const txt = new TextDecoder().decode(Uint8Array.from(atob(b + '==='.slice((b.length + 3) % 4)), ch => ch.charCodeAt(0)));
-      const d = JSON.parse(txt);
+      const comprimido = codigo[0] === 'z', b = (comprimido ? codigo.slice(1) : codigo).replace(/-/g, '+').replace(/_/g, '/');
+      let bytes = Uint8Array.from(atob(b + '==='.slice((b.length + 3) % 4)), ch => ch.charCodeAt(0));
+      if (comprimido) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+      const d = JSON.parse(new TextDecoder().decode(bytes));
       if (!d || d.mango !== 'datos' || !Array.isArray(d.ops) || !d.ops.every(o => OPS_DATOS.includes(o.op))) return null;
       return d;
     } catch (e) { return null; }
   };
+  /* El link se lee apenas abre la página y se guarda hasta que entres a tu cuenta. */
+  const codigoInicial = location.hash.startsWith('#datos=') ? codigoDe(location.hash) : null;
+  if (codigoInicial) { try { sessionStorage.setItem('mango-datos', codigoInicial); } catch (e) { /* sin almacenamiento */ } }
   const num = x => (typeof x === 'number' && Number.isFinite(x) ? x : null);
   const fechaOk = x => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
   function resumenDatos(d) {
@@ -1897,11 +1908,16 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
     E.tocar(s);
   }
   const limpiarHash = () => { try { history.replaceState(null, '', location.pathname + location.search + '#hoy'); } catch (e) { location.hash = 'hoy'; } };
-  function revisarDatosLink() {
-    if (App.fase !== 'app' || !App.s || App.datosVistos) return;
-    const d = leerDatosLink();
-    if (!d) return;
-    App.datosVistos = true;
+  async function revisarDatosLink(codigo) {
+    if (App.fase !== 'app' || !App.s || App.revisandoDatos) return;
+    let c = codigo;
+    if (!c) { try { c = sessionStorage.getItem('mango-datos'); } catch (e) { c = null; } }
+    if (!c) return;
+    App.revisandoDatos = true;
+    const d = await leerCodigo(c);
+    App.revisandoDatos = false;
+    try { sessionStorage.removeItem('mango-datos'); } catch (e) { /* nada */ }
+    if (!d) { toast('No pude leer esos datos. Pedile a Claude que te los pase de nuevo.'); return; }
     App.datosLink = d;
     abrirHoja(d.titulo ? String(d.titulo).slice(0, 60) : 'Datos para cargar', `<div class="lista">${resumenDatos(d)}</div>
       <button class="btn prim lleno" data-a="aplicarDatos">Cargar</button>
