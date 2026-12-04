@@ -682,13 +682,20 @@
     return { filas, pend, vencido, porVencer, porVencerMes, estimado, total: vencido + porVencer, aFavor: resto, sinMonto: pend.filter(f => f.sinMonto) };
   };
 
+  /* Comisión según tus niveles. Cada nivel arranca en "desde" (ventas netas en dólares).
+     "total": el porcentaje va sobre todo lo vendido. "diferencia": va solo sobre lo que pasa de ese nivel (como el impuesto por tramos). */
   E.comision = (s, ventasUSD, tc = s.config.tc) => {
-    const c = s.config.comision;
-    const neto = ventasUSD * (1 - c.descuento);
-    let pct = 0, nivel = 0;
-    c.niveles.forEach((n, i) => { if (ventasUSD >= n.desde) { pct = n.pct; nivel = i + 1; } });
-    const usd = neto * pct;
-    return { neto, pct, nivel, usd, ars: Math.round(usd * tc * 100) / 100 };
+    const c = s.config.comision || { descuento: 0, niveles: [] };
+    const neto = ventasUSD * (1 - (c.descuento || 0));
+    const niv = [...(c.niveles || [])].sort((a, b) => a.desde - b.desde);
+    let pct = 0, nivel = 0, usd = 0;
+    niv.forEach((n, i) => { if (neto >= n.desde) { pct = n.pct; nivel = i + 1; } });
+    if (nivel && !niv.some(n => n.modo === 'diferencia')) usd = neto * pct;
+    else for (let i = 0; i < nivel; i++) {
+      const n = niv[i], ini = n.modo === 'diferencia' ? n.desde - 1 : 0, fin = i + 1 < nivel ? niv[i + 1].desde - 1 : neto;
+      usd += Math.max(0, Math.min(neto, fin) - ini) * n.pct;
+    }
+    return { neto, pct, nivel, usd, ars: Math.round(usd * tc * 100) / 100, nombre: nivel ? niv[nivel - 1].nombre || null : null };
   };
 
   /* Lo que te deben crece solo cuando tocás un botón. Esto arma la propuesta: el mes que sigue al último cargado y el último monto de sueldo. Se puede cambiar todo. */

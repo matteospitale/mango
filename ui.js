@@ -627,9 +627,11 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
     const el = $('cb-calculo'), inp = $('cb-ventas');
     if (!el || !inp) return null;
     const v = E.parsearMonto(inp.value);
-    if (!v) { el.textContent = 'Lo calculo con tus niveles: 15% menos y 10, 12 o 14% según lo vendido.'; return null; }
+    const niv = (App.s.config.comision && App.s.config.comision.niveles) || [];
+    if (!niv.length) { el.textContent = 'Todavía no cargaste tus niveles de comisión.'; return null; }
+    if (!v) { el.textContent = `Lo calculo con tus ${niv.length} niveles, a ${f(App.s.config.tc)} por dólar. Poné las ventas netas en dólares.`; return null; }
     const c = E.comision(App.s, v);
-    el.textContent = c.pct ? `Nivel ${c.nivel}, ${Math.round(c.pct * 100)}%: USD ${Math.round(c.usd)} = ${f(c.ars)} a ${f(App.s.config.tc)} por dólar.` : 'No llega al nivel 1: sin comisión.';
+    el.textContent = c.nivel ? `${c.nombre || `Nivel ${c.nivel}`} (${Math.round(c.pct * 100)}%): USD ${(Math.round(c.usd * 100) / 100).toLocaleString('es-AR')} = ${f(c.ars)} a ${f(App.s.config.tc)} por dólar.` : 'No llega al primer nivel: sin comisión.';
     return c;
   }
 
@@ -1289,6 +1291,7 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
     window.scrollTo(0, y);
     contarHeroe();
     traerBlue();
+    revisarDatosLink();
   }
   /* El teclado solo se abre cuando tocás un campo: si se abre solo, el fondo se corre y la pantalla se desarma. */
   const cerrarTeclado = () => { const a = document.activeElement; if (a && a.blur && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) a.blur(); };
@@ -1304,6 +1307,8 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
   /* ---------- Acciones ---------- */
   const A = {
     cerrar: cerrarHoja,
+    aplicarDatos: () => { const d = App.datosLink; App.datosLink = null; limpiarHash(); cerrarHoja(); if (d) mutar(s => aplicarDatos(s, d), 'Listo, cargado.'); },
+    descartarDatos: () => { App.datosLink = null; limpiarHash(); cerrarHoja(); },
     filtroCuotas: d => { App.filtroCuotas = d.id || null; render(); },
     ir: d => { if (d.tab === 'repartir') App.rep.real = false; ir(d.tab, d.sub); },
     entro: () => { App.rep.real = true; App.rep.origen = null; ir('repartir'); },
@@ -1765,7 +1770,7 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('hoja').hidden) cerrarHoja(); });
   window.addEventListener('resize', () => { const caja = $('tabs').firstElementChild; if (caja && !$('tabs').hidden) colocarFondo(caja, false); });
-  window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (VISTAS[t] && t !== App.tab) ir(t); });
+  window.addEventListener('hashchange', () => { if (location.hash.startsWith('#datos=')) { App.datosVistos = false; revisarDatosLink(); return; } const t = location.hash.slice(1); if (VISTAS[t] && t !== App.tab) ir(t); });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || !App.s || !$('hoja').hidden) return;
     const activo = document.activeElement;
@@ -1833,6 +1838,75 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
 
   /* Al pasar de celu a compu (o al agrandar la ventana) la pill vuelve a su lugar. */
   window.addEventListener('resize', () => { const caja = $('tabs').firstElementChild; if (caja) colocarFondo(caja, false); });
+
+  /* ---------- Datos que te paso por link privado ----------
+     Van después del # del link: no viajan a ningún servidor ni quedan en el código. Se aplican solo si los confirmás. */
+  const OPS_DATOS = ['cobros', 'comision', 'config'];
+  const leerDatosLink = () => {
+    const m = location.hash.match(/^#datos=([A-Za-z0-9_-]+)$/);
+    if (!m) return null;
+    try {
+      const b = m[1].replace(/-/g, '+').replace(/_/g, '/');
+      const txt = new TextDecoder().decode(Uint8Array.from(atob(b + '==='.slice((b.length + 3) % 4)), ch => ch.charCodeAt(0)));
+      const d = JSON.parse(txt);
+      if (!d || d.mango !== 'datos' || !Array.isArray(d.ops) || !d.ops.every(o => OPS_DATOS.includes(o.op))) return null;
+      return d;
+    } catch (e) { return null; }
+  };
+  const num = x => (typeof x === 'number' && Number.isFinite(x) ? x : null);
+  const fechaOk = x => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
+  function resumenDatos(d) {
+    const lineas = [];
+    for (const o of d.ops) {
+      if (o.op === 'cobros') {
+        const total = o.items.reduce((t, i) => t + (num(i.monto) || 0), 0), pagado = o.pagos.reduce((t, p) => t + (num(p.monto) || 0), 0);
+        const sinMonto = o.items.filter(i => i.monto == null).map(i => i.concepto);
+        lineas.push(`<div class="fila"><span class="izq"><span class="nom">Lo que te deben del trabajo</span><span class="chico">Reemplaza lo que tenías: ${o.items.length} conceptos por ${f(total)}${sinMonto.length ? ` (más ${esc(sinMonto.join(', '))}, sin monto)` : ''}, menos ${o.pagos.length} pagos por ${f(pagado)}. No toca tu plata.</span></span><span class="der"><span class="num v-bien">${f(total - pagado)}</span></span></div>`);
+        lineas.push(...o.items.map(i => `<div class="fila"><span class="izq"><span class="chico">${esc(i.concepto)} · vence ${E.fechaCorta(i.vence)}</span></span><span class="der"><span class="chico num">${i.monto == null ? 'sin monto' : f(i.monto)}</span></span></div>`));
+        lineas.push(`<div class="fila"><span class="izq"><span class="chico">Pagos: ${o.pagos.map(p => `${E.fechaCorta(p.fecha)} ${fc(p.monto)}`).join(' · ')}</span></span></div>`);
+      } else if (o.op === 'comision') {
+        lineas.push(`<div class="fila"><span class="izq"><span class="nom">Tus niveles de comisión</span><span class="chico">${o.niveles.map(n => `${esc(n.nombre || '')} desde USD ${n.desde.toLocaleString('es-AR')}: ${Math.round(n.pct * 1000) / 10}% ${n.modo === 'diferencia' ? 'sobre la diferencia' : 'sobre el total'}`).join(' · ')}</span></span></div>`);
+      } else if (o.op === 'config') {
+        const partes = [];
+        if (num(o.tc)) partes.push(`dólar de comisiones ${f(o.tc)}`);
+        if (num(o.sueldo)) partes.push(`básico para "Sumar sueldo" ${f(o.sueldo)}`);
+        if (num(o.sueldoDia)) partes.push(`el sueldo vence el ${o.sueldoDia}`);
+        if (num(o.comisionDia)) partes.push(`la comisión vence el ${o.comisionDia}`);
+        lineas.push(`<div class="fila"><span class="izq"><span class="nom">Ajustes</span><span class="chico">${esc(partes.join(' · '))}</span></span></div>`);
+      }
+    }
+    return lineas.join('');
+  }
+  function aplicarDatos(s, d) {
+    for (const o of d.ops) {
+      if (o.op === 'cobros') {
+        const viejos = new Set((s.cobros.pagos || []).map(p => p.id));
+        s.cobros.items = o.items.filter(i => i.concepto && fechaOk(i.vence)).map((i, k) => ({ id: E.uid(), concepto: String(i.concepto).slice(0, 80), tipo: ['sueldo', 'comision', 'otro'].includes(i.tipo) ? i.tipo : 'otro', monto: num(i.monto), vence: i.vence, estado: i.monto == null ? 'sinmonto' : (i.estado === 'estimado' ? 'estimado' : 'confirmado'), periodo: /^\d{4}-\d{2}$/.test(i.periodo || '') ? i.periodo : undefined, orden: k, ajustes: [] }));
+        s.cobros.pagos = o.pagos.filter(p => num(p.monto) && fechaOk(p.fecha)).map(p => ({ id: E.uid(), monto: p.monto, fecha: p.fecha, nota: String(p.nota || '').slice(0, 80) }));
+        /* Los pagos viejos dejan de existir, pero la plata que ya habían sumado a tu plata queda como estaba. */
+        s.caja.movs.forEach(m => { if (viejos.has(m.ref)) m.ref = null; });
+      } else if (o.op === 'comision') {
+        s.config.comision = { descuento: num(o.descuento) || 0, niveles: o.niveles.filter(n => num(n.desde) != null && num(n.pct) != null).map(n => ({ desde: n.desde, pct: n.pct, modo: n.modo === 'diferencia' ? 'diferencia' : 'total', nombre: String(n.nombre || '').slice(0, 30) })) };
+      } else if (o.op === 'config') {
+        if (num(o.tc)) { s.config.tc = o.tc; s.config.tcFecha = hoy(); }
+        if (num(o.sueldo)) s.config.sueldo = o.sueldo;
+        if (num(o.sueldoDia) >= 1 && o.sueldoDia <= 31) s.config.sueldoDia = o.sueldoDia;
+        if (num(o.comisionDia) >= 1 && o.comisionDia <= 31) s.config.comisionDia = o.comisionDia;
+      }
+    }
+    E.tocar(s);
+  }
+  const limpiarHash = () => { try { history.replaceState(null, '', location.pathname + location.search + '#hoy'); } catch (e) { location.hash = 'hoy'; } };
+  function revisarDatosLink() {
+    if (App.fase !== 'app' || !App.s || App.datosVistos) return;
+    const d = leerDatosLink();
+    if (!d) return;
+    App.datosVistos = true;
+    App.datosLink = d;
+    abrirHoja(d.titulo ? String(d.titulo).slice(0, 60) : 'Datos para cargar', `<div class="lista">${resumenDatos(d)}</div>
+      <button class="btn prim lleno" data-a="aplicarDatos">Cargar</button>
+      <button class="btn lleno" data-a="descartarDatos">No cargar</button>`, 'Revisalo antes de cargarlo. Se guarda en tu cuenta.');
+  }
 
   const inicial = location.hash.slice(1);
   if (VISTAS[inicial]) App.tab = inicial;
