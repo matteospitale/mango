@@ -25,6 +25,7 @@
   const pillClase = c => { const x = CLASES[c] || CLASES.gustito; return pill(x.k, x.t, x.i); };
 
   const ICONOS = {
+    mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/>',
     hoy: '<path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/>',
     cargar: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
     tarjetas: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10.5h18"/>',
@@ -344,6 +345,34 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
   /* En la compu, las compras de cada día van en una tabla ancha. */
   const tablaCompras = items => `<table class="tabla tabla-compras solo-ancha"><thead><tr><th>Compra</th><th>Qué es</th><th>Cómo pagaste</th><th>¿Necesario?</th><th>Monto</th></tr></thead><tbody>${items.map(c => `<tr data-a="compra" data-id="${c.id}"><td><span class="nom">${E.esTarjeta(App.s, c.medio) ? punto(c.medio) : ''}${esc(c.nombre)}</span></td><td>${esc(categoria(c))}</td><td>${esc(textoCuotas(App.s, c))}</td><td>${pillClase(c.clase)}</td><td class="num">${f(c.monto)}</td></tr>`).join('')}</tbody></table>`;
 
+  /* Dictar: el navegador pasa la voz a texto y Mango la deja como si la hubieras escrito. */
+  const Reconocedor = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const botonMic = para => (Reconocedor ? `<button type="button" class="icono mic${App.escuchando === para ? ' escuchando' : ''}" data-a="dictar" data-para="${para}" aria-label="${App.escuchando === para ? 'Dejar de escuchar' : 'Dictar'}">${icono('mic')}</button>` : '');
+  let reconocimiento = null;
+  const dictar = para => {
+    if (!Reconocedor) return;
+    if (reconocimiento) { reconocimiento.stop(); return; }
+    const r = new Reconocedor();
+    r.lang = 'es-AR'; r.interimResults = true; r.maxAlternatives = 1; r.continuous = false;
+    let final = '';
+    const campo = () => document.getElementById(para);
+    const marcar = on => { App.escuchando = on ? para : null; const b = document.querySelector(`[data-a="dictar"][data-para="${para}"]`); if (b) { b.classList.toggle('escuchando', on); b.setAttribute('aria-label', on ? 'Dejar de escuchar' : 'Dictar'); } };
+    r.onresult = e => {
+      let parcial = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) { if (e.results[i].isFinal) final += e.results[i][0].transcript + ' '; else parcial += e.results[i][0].transcript; }
+      const el = campo();
+      if (el) el.value = (final + parcial).trim();
+    };
+    r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('Para dictar, dale permiso al micrófono en el navegador.'); else if (e.error === 'no-speech') toast('No escuché nada. Probá de nuevo.'); };
+    r.onend = () => {
+      reconocimiento = null; marcar(false);
+      const el = campo();
+      if (el && final.trim()) { el.value = E.limpiarDictado(final); el.dispatchEvent(new Event('input', { bubbles: true })); }
+    };
+    reconocimiento = r; marcar(true);
+    try { r.start(); toast('Te escucho: decí qué compraste, cuánto y cómo lo pagaste.'); } catch (e) { reconocimiento = null; marcar(false); }
+  };
+
   const filaCompra = c => {
     const s = App.s;
     const duda = c.fuente === 'duda';
@@ -397,7 +426,7 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
       <form class="bloque" data-form="cargar" autocomplete="off">
         <div class="campo">
           <label for="cargar-texto">¿Qué compraste?</label>
-          <input id="cargar-texto" type="text" value="${esc(App.texto)}" placeholder="televisor 1.580.000 6c mercado pago" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done">
+          <div class="con-mic"><input id="cargar-texto" type="text" value="${esc(App.texto)}" placeholder="televisor 1.580.000 6c mercado pago" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done">${botonMic('cargar-texto')}</div>
         </div>
         <div id="cargar-vista">${previewCarga()}</div>
         <div class="chips" role="group" aria-label="Con qué pagaste">${OPCIONES_MEDIO(s).map(([id, n]) => `<button type="button" class="chip ${p.medio === id ? 'on' : ''}" data-a="poneMedio" data-id="${id}">${esc(n)}</button>`).join('')}</div>
@@ -705,7 +734,7 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
   };
 
   const formCompro = ejemplo => `<form class="bloque" data-form="compro" autocomplete="off">
-        <div class="campo"><label for="compro-texto">¿Qué querés comprar y cuánto sale?</label><input id="compro-texto" type="text" value="${esc(App.compro)}" placeholder="${ejemplo}" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go"></div>
+        <div class="campo"><label for="compro-texto">¿Qué querés comprar y cuánto sale?</label><div class="con-mic"><input id="compro-texto" type="text" value="${esc(App.compro)}" placeholder="${ejemplo}" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go">${botonMic('compro-texto')}</div></div>
         <div id="compro-plan" style="display:grid;gap:10px">${selectorPlan()}</div>
         <button class="btn prim lleno">Decime si puedo</button>
       </form>`;
@@ -977,7 +1006,7 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
       <form class="bloque" data-form="cargar" autocomplete="off">
         <div class="campo">
           <label for="cargar-texto">¿En qué y cuánto?</label>
-          <input id="cargar-texto" type="text" value="${esc(App.texto)}" placeholder="rappi 20450" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done">
+          <div class="con-mic"><input id="cargar-texto" type="text" value="${esc(App.texto)}" placeholder="rappi 20450" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done">${botonMic('cargar-texto')}</div>
         </div>
         <div id="cargar-vista">${previewCarga()}</div>
         ${s.tarjetas.length ? `<div class="chips" role="group" aria-label="Con qué pagaste">${[['efectivo', 'Efectivo'], ...s.tarjetas.map(t => [t.id, t.nombre])].map(([id, n]) => `<button type="button" class="chip ${(p.medio || 'efectivo') === id ? 'on' : ''}" data-a="poneMedio" data-id="${id}">${esc(n)}</button>`).join('')}</div>` : ''}
@@ -1355,6 +1384,7 @@ ${cv.tope >= 1 ? `<div class="barra ${claseBarra}" role="img" aria-label="Usaste
   /* ---------- Acciones ---------- */
   const A = {
     cerrar: cerrarHoja,
+    dictar: d => dictar(d.para),
     actualizarApp: async () => {
       try { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch (e) { /* igual recargo */ }
       try { await Promise.all(['./', 'index.html', 'engine.js', 'nube.js', 'ui.js', 'sw.js'].map(u => fetch(u, { cache: 'reload' }))); } catch (e) { /* igual recargo */ }

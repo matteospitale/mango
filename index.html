@@ -93,6 +93,11 @@ p { margin: 0; }
 .tabla-compras td:last-child, .tabla-compras th:last-child { text-align: right; }
 .tabla-compras tbody tr { cursor: pointer; }
 .tabla-compras tbody tr:hover td { background: rgba(255,255,255,.05); }
+.con-mic { display: flex; gap: 8px; align-items: center; }
+.con-mic > input { flex: 1; min-width: 0; }
+.icono.mic { width: 48px; height: 48px; }
+.icono.mic.escuchando { background: var(--mango); color: var(--inv); border-color: transparent; animation: latido 1.1s ease-in-out infinite; }
+@keyframes latido { 50% { box-shadow: 0 0 0 8px rgba(255,158,27,.25); } }
 .punto { width: 9px; height: 9px; border-radius: 99px; display: inline-block; margin-right: 6px; flex: none; box-shadow: 0 0 0 2px rgba(255,255,255,.14); }
 
 /* Bloques */

@@ -156,6 +156,24 @@
     return tokens.join(' ');
   };
 
+  /* Lo que dictás suena a una frase ("fui a comprar dos remeras y gasté 50.000 pesos en tres cuotas con la BBVA Visa").
+     Esto lo deja como lo escribirías: "dos remeras 50.000 en 3 cuotas bbva visa". */
+  const NUMEROS = { un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12, dieciocho: 18, veinticuatro: 24 };
+  const DECENAS = { veinte: 20, treinta: 30, cuarenta: 40, cincuenta: 50, sesenta: 60, setenta: 70, ochenta: 80, noventa: 90, cien: 100, ciento: 100, doscientos: 200, trescientos: 300, cuatrocientos: 400, quinientos: 500, seiscientos: 600, setecientos: 700, ochocientos: 800, novecientos: 900 };
+  E.limpiarDictado = texto => {
+    let t = ' ' + normalizar(texto || '').replace(/[¿?¡!,;]/g, ' ').replace(/\s+/g, ' ') + ' ';
+    /* "tres cuotas" -> "3 cuotas" */
+    t = t.replace(/ (un|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|dieciocho|veinticuatro) (cuotas?) /g, (m, n, c) => ` ${NUMEROS[n]} ${c} `);
+    /* "cincuenta mil" -> "50 mil" (lo de "mil" ya lo entiende el lector de montos) */
+    t = t.replace(/ (veinte|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|ciento|doscientos|trescientos|cuatrocientos|quinientos|seiscientos|setecientos|ochocientos|novecientos)(?: y (uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve))? (mil|lucas?) /g, (m, d, u, s) => ` ${DECENAS[d] + (u ? NUMEROS[u] : 0)} ${s} `);
+    /* "1 pago" o "un solo pago" no son cuotas */
+    t = t.replace(/ (en )?(un|1) (solo )?pago /g, ' ');
+    const relleno = ['fui a comprar', 'me compre', 'compre', 'gaste', 'pague', 'pagando', 'me salio', 'me salieron', 'salio', 'salieron', 'en total', 'pesos', 'con la tarjeta', 'con tarjeta', 'con la', 'con el', 'con', 'y', 'por'];
+    for (const r of relleno) t = t.split(` ${r} `).join(' ');
+    t = t.replace(/ en (efectivo|transferencia|debito|cash) /g, ' $1 ');
+    return t.replace(/\s+/g, ' ').trim().replace(/^(un|una|unos|unas|el|la|los|las) /, '');
+  };
+
   E.parsearCompra = (texto, tarjetas) => {
     const alias = tarjetas ? aliasDeTarjetas(tarjetas) : ALIAS_MEDIO;
     const r = { nombre: '', monto: null, cuotas: 1, cuotasDichas: false, interes: null, valorCuota: null, precio: null, medio: null, faltan: [], error: null, ok: false };
@@ -598,7 +616,7 @@
     R('kfc|mc|mcdonalds?|burger|burgerking|mostaza|kfc|wendys|subway|pizzeria|pizza|sushi|empanadas?|hamburguesas?|gordis|lomitos?|milanesas?|restaurant|resto|parrilla|bar|helados?|grido|pastas|cena|almuerzo|merienda|desayuno|brunch|papanato', 'gustito', 'comida', 'Comer afuera es un gusto. Vale si no se repite mucho.'),
     R('cines?|trigital|cinemark|hoyts|showcase|recital|concierto|show|festival|entradas?|movistar arena|alpogo|passline|teatro|boliche|fiesta|cancha|partido|abono', 'gustito', 'salidas', 'Salida o evento. Es un gusto, no una necesidad.'),
     R('gimnasio|gym|pileta|club|padel|futbol|crossfit|yoga|pilates|suplementos?|proteina|creatina', 'gustito', 'deporte', 'Es deporte: vale la pena si lo usás de verdad.'),
-    R('ropa|remera|buzo|zapatillas?|jean|pantalon|campera|camisa|vestido|medias|newsport|dexter|grid|decathlon|nike|adidas|puma|vans|converse|zara|levis|lacoste|topper|jordan|rossetti|black ?torino|torino|vaqueria', 'gustito', 'ropa', 'Ropa. Salvo que te haga falta de verdad, es un gusto.'),
+    R('ropa|remeras?|buzos?|zapatillas?|jeans?|pantalon(es)?|camperas?|camisas?|vestidos?|medias|shorts?|mallas?|newsport|dexter|grid|decathlon|nike|adidas|puma|vans|converse|zara|levis|lacoste|topper|jordan|rossetti|black ?torino|torino|vaqueria', 'gustito', 'ropa', 'Ropa. Salvo que te haga falta de verdad, es un gusto.'),
     R('perfume|perfumeria|julerias?|maquillaje|crema|skincare', 'gustito', 'belleza', 'Es un gusto personal.'),
     R('libros?|yenny|cuspide|libreria|emporio|buscalibre', 'gustito', 'lectura', 'Es un libro: un gusto, de los buenos.'),
     R('regalos?|cumple|cumpleanos|aniversario', 'gustito', 'regalo', 'Es un regalo: está bien, pero ponele un límite.'),
